@@ -18,6 +18,7 @@ export default defineConfig({
         { label: 'Getting Started', link: '/docs/getting-started' },
         { label: 'Runtime Guide', link: '/docs/runtime-guide' },
         { label: 'Model Configuration', link: '/docs/model-configuration' },
+        { label: 'MCP & Skills', link: '/docs/mcp-skills-configuration' },
         { label: 'Concepts', link: '/docs/concepts' },
         {
           label: 'Internals',

@@ -32,7 +32,22 @@ Each configured model has the following fields:
 
 ## Active model
 
-Only one model can be active at a time. The active model is used for all role turns and for compaction LLM calls. The first model you add is automatically activated. You can switch the active model at any time from the Settings panel — the change takes effect on the next turn.
+Only one model can be active at a time. The active model is used for role turns when no role-specific model has been selected, for compaction LLM calls, and for automatic role-configuration selection turns. The first model you add is automatically activated. You can switch the active model at any time from the Settings panel — the change takes effect on the next turn.
+
+---
+
+## Model auto-selection
+
+When more than one model is configured, each role can receive a role-specific model selection for the active flow. The **Model selection** toggle in the Settings panel controls how that decision is made:
+
+| Mode | Behavior |
+|---|---|
+| **Manual** | The runtime prompts you to choose a model for each role when that role first needs configuration in a flow. |
+| **Auto** | The active model runs a configuration-selection turn and chooses one configured model for the role. If auto-selection fails, the runtime falls back to the normal manual prompt. |
+
+Model auto-selection only runs when there is a real choice to make: more than one configured model and no usable model selection already saved for that role in the current flow. With a single configured model, the runtime uses the active model without prompting.
+
+Role-specific model selections are saved in the flow's runtime state. If the selected model is later deleted or no longer usable, the role re-enters model selection instead of silently falling back.
 
 ---
 
