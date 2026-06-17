@@ -20,6 +20,7 @@ export default defineConfig({
         { label: 'Model Configuration', link: '/docs/model-configuration' },
         { label: 'MCP & Skills', link: '/docs/mcp-skills-configuration' },
         { label: 'Concepts', link: '/docs/concepts' },
+        { label: 'Flow Types', link: '/docs/flow-types' },
         {
           label: 'Internals',
           items: [
