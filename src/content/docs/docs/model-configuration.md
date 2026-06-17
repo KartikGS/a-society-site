@@ -24,6 +24,7 @@ Each configured model has the following fields:
 <tr><td><code>contextWindow</code></td><td>The model's context window in tokens. Used to calculate the auto-compaction threshold (80% of this value). Set it to match your model's actual context window.</td></tr>
 <tr><td><code>maxOutputTokens</code></td><td>Maximum tokens per response. Defaults: 4096 for Anthropic, 8192 for OpenAI-compatible. For manual Anthropic thinking, the thinking budget must be less than this value.</td></tr>
 <tr><td><code>reasoning</code></td><td>Reasoning configuration. See below.</td></tr>
+<tr><td><code>cacheTtl</code></td><td>Anthropic prompt cache TTL: <code>5m</code> or <code>1h</code>. See Prompt caching below.</td></tr>
 <tr><td><code>supportedInputTypes</code></td><td>Optional. Declare which input modalities the model supports: <code>image</code>, <code>audio</code>, <code>video</code>. Stored with the model config but not yet acted on by the runtime.</td></tr>
 </tbody>
 </table>
@@ -48,6 +49,21 @@ When more than one model is configured, each role can receive a role-specific mo
 Model auto-selection only runs when there is a real choice to make: more than one configured model and no usable model selection already saved for that role in the current flow. With a single configured model, the runtime uses the active model without prompting.
 
 Role-specific model selections are saved in the flow's runtime state. If the selected model is later deleted or no longer usable, the role re-enters model selection instead of silently falling back.
+
+---
+
+## Prompt caching
+
+For Anthropic models, the Settings panel includes **Prompt cache TTL** with two options:
+
+| TTL | Behavior |
+|---|---|
+| `5m` | Default short-lived prompt cache. |
+| `1h` | Longer-lived prompt cache. Anthropic charges a higher write rate for this cache duration. |
+
+During project role turns, the runtime adds Anthropic prompt-cache breakpoints to the system prompt and recent message context. This helps repeated role turns reuse stable context such as required readings and workflow guidance.
+
+Prompt cache TTL does not add cache controls to OpenAI-compatible requests. Automatic role-configuration selection turns and compaction calls run in system mode, so they do not use the project-turn prompt cache by default.
 
 ---
 
