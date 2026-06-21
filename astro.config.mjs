@@ -11,9 +11,9 @@ export default defineConfig({
         src: './src/assets/logo.svg',
         replacesTitle: false,
       },
-      social: {
-        github: 'https://github.com/KartikGS/a-society',
-      },
+      social: [
+        { icon: 'github', label: 'GitHub', href: 'https://github.com/KartikGS/a-society' },
+      ],
       sidebar: [
         { label: 'Getting Started', link: '/docs/getting-started' },
         { label: 'Runtime Guide', link: '/docs/runtime-guide' },
