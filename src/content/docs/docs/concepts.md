@@ -77,7 +77,14 @@ The runtime also checks that node-level `required_readings` (per-node context de
 
 ## What are workflows?
 
-A workflow is the **designed process** by which agents with different expertise collaborate on a unit of work. It lives in `a-docs/workflow/main.yaml` and is the canonical definition the runtime uses to route every flow.
+A workflow is the **designed process** by which agents with different expertise collaborate on a unit of work. A-Society uses two workflow YAML surfaces:
+
+| Surface | Purpose |
+|---|---|
+| `a-docs/workflow/main.yaml` | The canonical workflow definition: the standing workflow map and node-contract source for the project. |
+| `.a-society/state/{project}/{flow-id}/record/workflow.yaml` | The record workflow snapshot: the active flow's topology, limited to the nodes and edges this flow traverses or may still traverse. |
+
+When both files exist, the runtime resolves node contracts by `node.id`: it starts with the canonical node and applies any fields present on the matching record-snapshot node as overrides. The record snapshot's `edges` are authoritative for the active flow.
 
 ### Workflow-level keys
 
@@ -85,47 +92,54 @@ A workflow is the **designed process** by which agents with different expertise 
 <colgroup><col style="width: 14rem" /><col /></colgroup>
 <thead><tr><th>Key</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td><code>name</code></td><td>Human-readable name for the workflow</td></tr>
-<tr><td><code>summary</code></td><td>What this workflow is for</td></tr>
-<tr><td><code>invariants</code></td><td>Named rules that must hold across the entire flow — the runtime surfaces violations; each has a <code>name</code> and a <code>rule</code></td></tr>
-<tr><td><code>escalation</code></td><td>Situations that require human judgment, with the role that escalates and who it escalates to</td></tr>
+<tr><td><code>name</code></td><td>Required. Human-readable name for the workflow.</td></tr>
+<tr><td><code>summary</code></td><td>Optional. What this workflow is for.</td></tr>
+<tr><td><code>nodes</code></td><td>Required. Non-empty array of role steps.</td></tr>
+<tr><td><code>edges</code></td><td>Required. Array of directed forward edges.</td></tr>
 </tbody>
 </table>
 
+Unknown top-level keys fail validation.
+
 ### Node keys
 
-Each node in `workflow.nodes` is a role step. Every node must have `id` and `role`; the rest are optional but the runtime validates that no unknown keys are present.
+Each node in `workflow.nodes` is a role step. A node carries only what the runtime acts on: identity, first-entry context, and two behavioral flags. Inputs, outputs, and transitions are not authored fields; the runtime derives them from `edges` and live handoff state.
 
 <table>
 <colgroup><col style="width: 14rem" /><col /></colgroup>
 <thead><tr><th>Key</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td><code>id</code></td><td>Unique kebab-case identifier for the node</td></tr>
-<tr><td><code>role</code></td><td>The role that runs this node — must match a folder under <code>a-docs/roles/</code></td></tr>
-<tr><td><code>human-collaborative</code></td><td>Labels a node as requiring human involvement; value is a free-form string describing the collaboration mode (e.g. <code>direction</code>, <code>approval</code>, <code>closure</code>)</td></tr>
-<tr><td><code>required_readings</code></td><td>Index variables for documents loaded into the agent's context at first entry to this node — must not duplicate the role's startup readings</td></tr>
-<tr><td><code>guidance</code></td><td>Behavioral directives the agent follows during this node</td></tr>
-<tr><td><code>inputs</code></td><td>What the agent expects to receive when this node starts</td></tr>
-<tr><td><code>work</code></td><td>The specific tasks the agent performs at this node</td></tr>
-<tr><td><code>outputs</code></td><td>Artifacts or decisions the agent produces before handing off</td></tr>
-<tr><td><code>transitions</code></td><td>Routing logic — conditions that determine which node comes next</td></tr>
-<tr><td><code>notes</code></td><td>Non-behavioral annotations for workflow authors</td></tr>
+<tr><td><code>id</code></td><td>Required. Unique node identifier. The first node must be <code>owner-intake</code>.</td></tr>
+<tr><td><code>role</code></td><td>Required. Role instance id, such as <code>owner</code>, <code>technical-architect</code>, or <code>owner_2</code>. The base role must match a folder under <code>a-docs/roles/</code>.</td></tr>
+<tr><td><code>required_readings</code></td><td>Optional. Index variables loaded into the agent's context on first entry to this node. Do not duplicate the role's startup readings.</td></tr>
+<tr><td><code>work</code></td><td>Optional. Task bullets, node-specific guidance, and cautions for this node.</td></tr>
+<tr><td><code>human-colab</code></td><td>Optional boolean. When <code>true</code>, the runtime injects a human-collaboration directive and gates forward handoffs on operator approval.</td></tr>
+<tr><td><code>await-all-inputs</code></td><td>Optional boolean. When <code>true</code>, the node does not become runnable until every inbound edge has delivered a handoff.</td></tr>
 </tbody>
 </table>
 
-**Role instances:** A role value like `owner` gives the node the `owner` base role authority and its required readings. To run the same base role at multiple nodes with separate session histories, append a numeric suffix: `owner_2`, `owner_3`, etc. Each instance gets its own isolated session — the runtime loads the base role's required readings but keeps transcripts separate. This is useful when a coordinating role appears at both intake and closure and you want those to be distinct conversations.
+Unknown node keys fail validation.
 
 ### Edge keys
 
-Each edge in `workflow.edges` connects one node's output to another's input.
+Each edge in `workflow.edges` connects one node to another in the forward DAG.
 
 | Key | Description |
 |---|---|
 | `from` | Source node `id` |
 | `to` | Destination node `id` |
-| `artifact` | The artifact type passed along this edge (e.g. `handoff-brief`, `completion-report`) |
 
-When every phase runs, completeness is **structural** — not a matter of one agent's self-assessment.
+Edges define topology only. They do not carry an `artifact` field. Artifact paths are supplied by handoff blocks at runtime.
+
+The graph must be acyclic. Every forward edge also permits runtime backward handoffs from the `to` node back to the `from` node, so reverse edges should not be authored for clarification or correction.
+
+### Runtime behavior
+
+On first entry to a node, the runtime injects the resolved node contract: node `work`, node-specific `required_readings`, and the live handoff picture. The live handoff picture includes received artifact contents, inbound handoffs not yet received, and outbound edges already sent or not yet sent.
+
+The workflow must start at a single Owner node with `id: owner-intake` and must end at an Owner node. A single-node workflow is valid only when that node is `owner-intake` with role `owner`.
+
+Role instance ids control session identity. Two nodes with the same role instance continue the same flow-scoped session and are serialized. Numbered role instances like `owner_2` or `domain-lead_1` use the same base role authority and required readings, but keep separate transcripts and may run independently.
 
 A workflow does not prevent you from working outside it. The coordinating role can choose to handle something directly. But when a flow runs through the designed workflow, you get structural verification: the right expertise applied at the right time, with handoffs and closure checks enforced.
 
@@ -225,4 +239,3 @@ The feedback phase runs a dedicated role in a **fresh session** — not any of t
 The feedback session's purpose is entirely different from meta-analysis. It is not about local a-docs maintenance — that belongs in meta-analysis. It is about what the A-Society framework itself should change: additions to `general/`, runtime or tooling improvements, cross-project patterns or anti-patterns, framework-level documentation gaps. Each candidate improvement in the artifact is classified as **Universal** (applies to all project types), **Category-shaped** (applies to a recognizable class of projects), or **Project-specific** (only relevant to this project).
 
 The artifact is written locally to `a-society/feedback/{project}-flow-{flow-id}.md` for your review. You read it, decide what's worth sharing, redact anything sensitive, and optionally open a pull request to the A-Society repository. The runtime does not submit anything automatically — the file includes a suggested PR title and body to make submission low-friction when you choose to share.
-

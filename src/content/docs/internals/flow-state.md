@@ -15,7 +15,7 @@ The state root is `{workspaceRoot}/.a-society/state`.
 
 `SessionStore.saveFlowRun` writes it; `SessionStore.loadFlowRun` reads and validates it. All mutations go through `SessionStore.updateFlowRun`, which serializes concurrent writes using a per-flow async lock so no two coroutines corrupt each other's state.
 
-`recordName` and `recordSummary` are stripped before writing to disk — they are re-derived from `workflow.yaml` at load time via `syncRecordMetadataFromWorkflow`.
+`loadFlowRun` also hydrates defaults for older nullable fields that still belong to the current state version, normalizes consent state, defaults missing feedback context to `standard`, and re-derives `recordName` / `recordSummary` from record metadata. `recordName` and `recordSummary` are stripped before writing `flow.json`.
 
 ---
 
@@ -28,8 +28,8 @@ The state root is `{workspaceRoot}/.a-society/state`.
 <tr><td><code>flowId</code></td><td>Unique timestamp-based ID (e.g. <code>20260527T143000123Z-a1b2c3</code>). Set at flow creation, never changes.</td></tr>
 <tr><td><code>projectNamespace</code></td><td>The project subfolder name (e.g. <code>my-project</code>). Together with <code>flowId</code> forms the <code>FlowRef</code> used everywhere.</td></tr>
 <tr><td><code>workspaceRoot</code></td><td>Absolute path to the workspace root. Verified on load — a mismatch throws rather than silently proceeding.</td></tr>
-<tr><td><code>recordFolderPath</code></td><td>Absolute path to the flow's record folder inside the project. Contains <code>workflow.yaml</code>, <code>record.yaml</code>, and all artifacts.</td></tr>
-<tr><td><code>stateVersion</code></td><td>Schema version string. Current value is <code>CURRENT_FLOW_STATE_VERSION</code> in <code>types.ts</code>. Load fails if this doesn't match — flows cannot be reopened after a breaking schema change.</td></tr>
+<tr><td><code>recordFolderPath</code></td><td>Absolute path to the flow's record folder under <code>.a-society/state/{projectNamespace}/{flowId}/record/</code>. Contains <code>workflow.yaml</code>, <code>record.yaml</code>, and flow artifacts.</td></tr>
+<tr><td><code>stateVersion</code></td><td>Schema version string. Current value is <code>11</code> via <code>CURRENT_FLOW_STATE_VERSION</code>. Load fails if this doesn't match — flows cannot be reopened after a breaking schema change.</td></tr>
 </tbody>
 </table>
 
@@ -65,14 +65,24 @@ Only one node per role instance can be in `runningNodes` at a time — the sched
 | `autonomous-abort` | Turn aborted or errored without producing a handoff |
 | `consent` | A consent prompt is in-flight (transitional — rarely persisted) |
 | `consent-denied` | A tool call was denied and the turn was stopped |
+| `role-configuration` | Runtime is waiting for model, Skill, or MCP server selection for this role instance |
+| `handoff-approval` | A `human-colab` node emitted a forward handoff and the runtime is waiting for operator approval |
 
 ### `pendingHumanInputs`
 
 `Record<string, { text: string; receivedAt: string }>` — human replies queued by the UI before the scheduler has consumed them. Keyed by node ID. When the scheduler picks up a node from this map it delivers the text as a user message and removes the entry.
 
+This map is only for plain text replies. Nodes awaiting consent, role configuration, or handoff approval use their own protocol paths.
+
+### `pendingHandoffApprovals`
+
+`Record<string, HandoffTarget[]>` — forward handoffs staged by `human-colab` nodes and held until the operator approves or declines them. Keyed by the emitting node ID.
+
+If approved, the runtime commits the already-emitted handoff without re-running the role. If declined, the staged handoff is discarded and the node is parked as `prompt-human` so the operator can give corrective guidance.
+
 ### `visitedNodeIds`
 
-`string[]` — node IDs whose first-entry workflow guidance has already been delivered. The runtime injects the node contract (guidance, inputs, work, outputs, etc.) only on first entry. If the node is re-entered (e.g. after a backward handoff), the contract is not re-injected.
+`string[]` — node IDs whose first-entry workflow contract has already been delivered. The runtime injects node `work`, node-specific `required_readings`, and the human-collaboration directive only on first entry. If the node is re-entered (e.g. after a backward handoff), those first-entry contract fields are not re-injected.
 
 ---
 
@@ -106,10 +116,13 @@ Only one node per role instance can be in `runningNodes` at a time — the sched
   bash: {
     allowedCommands: Record<string, { command: string; grantedAt: string }>;
   };
+  mcp: {
+    allowedTools: Record<string, { toolName: string; grantedAt: string }>;
+  };
 }
 ```
 
-Persisted with the flow so consent grants survive server restarts. `allowedCommands` is keyed by exact command string. On load, `normalizeConsentState` sanitizes it — unrecognized modes fall back to `no-access`.
+Persisted with the flow so consent grants survive server restarts. `allowedCommands` is keyed by exact command string. `allowedTools` is keyed by namespaced MCP tool name (for example, `mcp__server__tool`). On load, `normalizeConsentState` sanitizes the object — unrecognized modes fall back to `no-access`, and malformed grants are dropped.
 
 ---
 
@@ -135,4 +148,15 @@ Present only after the forward pass closes. See type `ImprovementPhaseState`:
 
 ### `feedbackContext`
 
-`{ kind: 'standard' | 'initialization'; initializationMode?: 'takeover' | 'greenfield' }` — tells the feedback session whether this was a normal flow or an initialization flow, which changes the focus instructions injected into the feedback session.
+`FeedbackContext` tells the optional feedback session what kind of flow produced the findings, which changes the focus instructions injected into that session:
+
+```ts
+{
+  kind: 'standard' | 'initialization' | 'update';
+  initializationMode?: 'takeover' | 'greenfield';
+  updateFromVersion?: string;
+  updateToVersion?: string;
+}
+```
+
+Standard flows focus on reusable framework gaps and workflow friction. Initialization flows focus on scaffolding, inferred project facts, and missing human input. Update flows focus on whether the changelog and framework delta were clear enough to apply to an existing `a-docs/` layer.
