@@ -8,11 +8,8 @@
     "preview": "astro preview"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.28.4",
-    "astro": "^4.15.12",
+    "@astrojs/starlight": "^0.40.0",
+    "astro": "^6.4.5",
     "sharp": "^0.33.0"
-  },
-  "overrides": {
-    "@astrojs/sitemap": "3.2.1"
   }
 }
